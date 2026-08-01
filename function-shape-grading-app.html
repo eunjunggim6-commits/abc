@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>함수 개형 실습 및 채점 앱 (수준별)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+  <script src="https://cdn.plot.ly/plotly-2.24.1.min.js"></script>
+  <script>
+    // MathJax 설정: $...$ 형태의 인라인 수식을 렌더링
+    window.MathJax = {
+      tex: {
+        inlineMath: [['$', '$']],
+        displayMath: [['$$', '$$']]
+      },
+      svg: { fontCache: 'global' },
+      startup: {
+        typeset: true
+      }
+    };
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js" id="MathJax-script" async></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: #f1f5f9; touch-action: pan-y; }
+    
+    /* 캔버스 및 Plotly 오버레이 설정 */
+    .graph-container {
+      position: relative;
+      width: 100%;
+      height: 450px;
+      border-radius: 0.5rem;
+      overflow: hidden;
+      border: 1px solid #e2e8f0;
+      background: #fff;
+    }
+    #plotlyChart {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 1;
+    }
+    #drawCanvas {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      z-index: 10;
+      cursor: crosshair;
+      touch-action: none; /* 터치 스크롤 방지 */
+    }
+    
+    /* 탭 활성화 스타일 */
+    .tab-btn.active {
+      border-bottom: 3px solid #3b82f6;
+      color: #1d4ed8;
+      font-weight: 700;
+    }
+    
+    /* 기초 증감표 스타일 */
+    .math-table { width: 100%; border-collapse: collapse; text-align: center; margin-top: 10px; font-size: 0.9rem; }
+    .math-table th, .math-table td { border: 1px solid #cbd5e1; padding: 6px; }
+    .math-table th { background-color: #f8fafc; }
+
+    /* 유사도 게이지 바 */
+    .similarity-bar-bg { background-color: #e2e8f0; border-radius: 9999px; overflow: hidden; height: 10px; width: 100%; }
+    .similarity-bar-fill { height: 100%; border-radius: 9999px; transition: width 0.6s ease; }
+  </style>
+</head>
+<body class="text-slate-800">
+
+<div id="customAlert" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-xl max-w-sm w-full p-6 text-center transform transition-all">
+    <div class="mb-4">
+      <svg class="mx-auto h-12 w-12 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+    </div>
+    <h3 class="text-lg leading-6 font-medium text-gray-900 mb-2" id="alertTitle">알림</h3>
+    <p class="text-sm text-gray-500 mb-6" id="alertMessage">메시지 내용</p>
+    <button onclick="closeAlert()" class="w-full bg-blue-600 text-white rounded-lg px-4 py-2 hover:bg-blue-700 transition focus:outline-none">확인</button>
+  </div>
+</div>
+
+<div id="gasModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden flex items-center justify-center p-4">
+  <div class="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto">
+    <h2 class="text-xl font-bold text-slate-800 mb-4">⚙️ 구글 드라이브 제출 연동 설정</h2>
+    <p class="text-sm text-slate-600 mb-4">교사님의 구글 드라이브로 학생들의 답안과 그래프 스케치 이미지를 받기 위한 설정입니다.</p>
+    
+    <div class="bg-blue-50 p-4 rounded-lg border border-blue-200 mb-4 text-sm">
+      <h3 class="font-bold mb-2 text-blue-800">📌 데이터는 어디에 저장되나요?</h3>
+      <ul class="list-disc pl-5 text-blue-900 space-y-1">
+        <li><strong>학생 정보 및 점수:</strong> 스크립트를 연결한 <b>구글 스프레드시트</b>에 차곡차곡 쌓입니다.</li>
+        <li><strong>그래프 이미지:</strong> 교사님의 내 드라이브 최상단에 <b>'학생_그래프_제출'</b> 폴더가 자동 생성되어 저장됩니다.</li>
+        <li><strong>AI 유사도 분석:</strong> 학생이 그린 그래프와 실제 함수 그래프를 비교한 유사도(%)와 피드백이 이미지 링크 옆 칸에 함께 기록됩니다.</li>
+      </ul>
+    </div>
+
+    <div class="bg-amber-50 p-3 rounded-lg border border-amber-200 mb-4 text-sm text-amber-800">
+      ✅ 이 앱에는 선생님의 배포 URL이 이미 기본값으로 설정되어 있습니다. 다른 스프레드시트를 사용하고 싶을 때만 아래 값을 바꿔주세요.
+    </div>
+
+    <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 mb-4 text-sm">
+      <h3 class="font-bold mb-2 text-red-600">1. 반드시 구글 스프레드시트에서 스크립트 열기!</h3>
+      <ol class="list-decimal pl-5 mb-4 space-y-1">
+        <li><a href="https://sheets.new" target="_blank" class="text-blue-600 underline font-bold">여기를 눌러 새 구글 스프레드시트</a>를 만듭니다. (이곳에 점수가 기록됩니다)</li>
+        <li>스프레드시트 상단 메뉴에서 <b>[확장 프로그램] -> [Apps Script]</b>를 클릭합니다.</li>
+        <li>아래 코드를 복사하여 기존 코드를 지우고 붙여넣습니다.</li>
+        <li>우측 상단 <b>[배포] -> [새 배포]</b> 클릭 -> 유형 <b>[웹 앱]</b> -> 액세스 권한 <b>[모든 사용자]</b>로 배포합니다.</li>
+      </ol>
+      <div class="relative">
+        <textarea readonly id="gasCodeTemplate" class="w-full h-40 text-xs font-mono bg-slate-800 text-green-400 p-3 rounded mt-1">
+function doPost(e) {
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    const data = JSON.parse(e.postData.contents);
+    const time = new Date();
+    
+    // 이미지 저장
+    let fileUrl = "이미지 없음";
+    if(data.imageData) {
+      const folder = DriveApp.getFoldersByName("학생_그래프_제출").hasNext() 
+        ? DriveApp.getFoldersByName("학생_그래프_제출").next() 
+        : DriveApp.createFolder("학생_그래프_제출");
+      
+      const base64Data = data.imageData.split(',')[1];
+      const blob = Utilities.newBlob(Utilities.base64Decode(base64Data), 'image/png', data.studentClass + '_' + data.studentName + '.png');
+      const file = folder.createFile(blob);
+      fileUrl = file.getUrl();
+    }
+    
+    sheet.appendRow([
+      time, data.tabLevel, data.studentClass, data.studentName,
+      data.functionStr, data.score, data.knowhow, fileUrl,
+      data.similarity + "%", data.similarityFeedback
+    ]);
+    return ContentService.createTextOutput(JSON.stringify({result: "success"})).setMimeType(ContentService.MimeType.JSON);
+  } catch(error) {
+    return ContentService.createTextOutput(JSON.stringify({result: "error", error: error.toString()})).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+        </textarea>
+        <button onclick="copyGasCode()" class="absolute top-2 right-2 bg-slate-600 text-white text-xs px-2 py-1 rounded hover:bg-slate-700">복사</button>
+      </div>
+      <p class="text-xs text-slate-500 mt-2">※ 시트 열 순서: 시간 / 난이도 / 학번 / 이름 / 함수식 / 점수 / 노하우 / 이미지링크 / <b>AI 유사도</b> / <b>AI 피드백</b></p>
+    </div>
+
+    <div class="mb-4">
+      <h3 class="font-bold mb-2 text-blue-600 text-sm">2. 배포된 웹 앱 URL 입력</h3>
+      <input type="text" id="gasScriptUrl" placeholder="https://script.google.com/macros/s/.../exec" class="w-full border border-slate-300 rounded p-2 text-sm focus:ring-2 focus:ring-blue-500">
+    </div>
+
+    <div class="flex justify-end gap-2 mt-6">
+      <button onclick="closeGasModal()" class="px-4 py-2 bg-slate-200 text-slate-700 rounded-lg hover:bg-slate-300 transition text-sm">취소</button>
+      <button onclick="saveGasUrl()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm">저장하기</button>
+    </div>
+  </div>
+</div>
+
+<div class="max-w-6xl mx-auto p-4 sm:p-6">
+  <!-- 상단 헤더 및 학생 정보 -->
+  <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sm:p-6 mb-6">
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-slate-800">📈 함수 개형 실습 및 채점</h1>
+        <p class="text-sm text-slate-500 mt-1">극점과 증감표를 활용하여 함수의 개형을 유추해봅시다.</p>
+      </div>
+      <button onclick="openGasModal()" class="text-xs flex items-center gap-1 text-slate-500 hover:text-slate-800 transition bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+        교사용 연동 설정
+      </button>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-lg border border-slate-100">
+      <div>
+        <label class="block text-sm font-semibold text-slate-700 mb-1">학번 (예: 20312) <span class="text-red-500">*</span></label>
+        <input type="text" id="studentClassInput" placeholder="예: 20312" class="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500">
+      </div>
+      <div>
+        <label class="block text-sm font-semibold text-slate-700 mb-1">이름 <span class="text-red-500">*</span></label>
+        <input type="text" id="studentNameInput" placeholder="예: 홍길동" class="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500">
+      </div>
+    </div>
+  </div>
+
+  <!-- 탭 네비게이션 -->
+  <div class="flex border-b border-slate-300 mb-6">
+    <button onclick="switchTab('basic')" id="btn-tab-basic" class="tab-btn active px-4 py-2 text-slate-500 hover:text-blue-600 transition">🌱 기초 (개형 연습)</button>
+    <button onclick="switchTab('intermediate')" id="btn-tab-intermediate" class="tab-btn px-4 py-2 text-slate-500 hover:text-blue-600 transition">🚀 중급 (극점 찾기)</button>
+    <button onclick="switchTab('advanced')" id="btn-tab-advanced" class="tab-btn px-4 py-2 text-slate-500 hover:text-blue-600 transition">🔥 심화 (노하우 작성)</button>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    
+    <!-- 왼쪽 패널: 탭별 컨텐츠 -->
+    <div class="lg:col-span-5 flex flex-col gap-4">
+      
+      <!-- [기초 탭 내용] -->
+      <div id="content-basic" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex-1 block">
+        <h2 class="text-lg font-bold text-green-700 mb-2">기초: 증감표를 보고 개형 그리기</h2>
+        <p class="text-sm text-slate-600 mb-4 leading-relaxed">
+          도함수 $f'(x)=0$이 되는 점(극점)을 찾고, 그 주변의 부호를 통해 함수의 증가와 감소를 알 수 있습니다.<br>
+          아래 주어진 $f(x) = x^3 - 3x$의 증감표를 보고 우측 캔버스에 직접 그래프를 스케치해 보세요.
+        </p>
+        <div class="bg-green-50 p-3 rounded-lg border border-green-100 mb-4">
+          <div class="font-bold text-center mb-2 text-sm">$f(x) = x^3 - 3x$</div>
+          <table class="math-table">
+            <tr>
+              <th>$x$</th><td>$\cdots$</td><td>-1</td><td>$\cdots$</td><td>1</td><td>$\cdots$</td>
+            </tr>
+            <tr>
+              <th>$f'(x)$</th><td class="text-red-500 font-bold">+</td><td>0</td><td class="text-blue-500 font-bold">-</td><td>0</td><td class="text-red-500 font-bold">+</td>
+            </tr>
+            <tr>
+              <th>$f(x)$</th><td>$\nearrow$</td><td>2 (극대)</td><td>$\searrow$</td><td>-2 (극소)</td><td>$\nearrow$</td>
+            </tr>
+          </table>
+        </div>
+        <p class="text-xs text-slate-500 mb-4">※ 극대점(-1, 2)와 극소점(1, -2)를 지나도록 곡선을 그려보세요.</p>
+      </div>
+
+      <!-- [중급/심화 공통 입력 내용] -->
+      <div id="content-standard" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex-1 hidden">
+        <h2 id="standardTitle" class="text-lg font-bold text-blue-700 mb-4">함수 분석 및 극점 설정</h2>
+        
+        <div class="mb-4">
+          <label class="block text-sm font-semibold text-slate-700 mb-1">함수 식 $f(x)$</label>
+          <input type="text" id="funcInput" value="x^3 - 3*x^2" placeholder="예: x^3 - 3*x^2" class="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-blue-500 bg-slate-50 font-mono">
+        </div>
+
+        <div class="mb-4">
+          <div class="flex justify-between items-center mb-2">
+            <label class="block text-sm font-semibold text-slate-700">극점 좌표 설정</label>
+            <button onclick="addExtrema()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded border border-slate-300 transition">+ 극점 추가</button>
+          </div>
+          <div id="extremaList" class="flex flex-col gap-2">
+            <!-- 동적 생성 구간 -->
+          </div>
+        </div>
+
+        <div class="bg-blue-50 p-3 rounded-lg border border-blue-100 text-sm">
+          <h4 class="font-bold text-blue-800 mb-1">📌 예측된 증가/감소 구간</h4>
+          <div id="intervalPreview" class="text-slate-700 text-xs leading-relaxed">극점을 설정하면 증감표 형태의 구간이 자동 표시됩니다.</div>
+        </div>
+
+        <!-- 심화 전용: 노하우 작성 영역 -->
+        <div id="knowhowSection" class="mt-4 hidden">
+          <label class="block text-sm font-bold text-orange-600 mb-1">💡 나만의 증감 판단 노하우</label>
+          <textarea id="knowhowInput" rows="3" placeholder="예: 삼차함수일 때 최고차항이 양수면 N자 모양이 되므로..." class="w-full border border-orange-200 rounded-lg p-2 text-sm focus:ring-2 focus:ring-orange-400 bg-orange-50"></textarea>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 오른쪽 패널: 그래프 및 캔버스 -->
+    <div class="lg:col-span-7 flex flex-col gap-4">
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+        <div class="flex justify-between items-center mb-2">
+          <h2 class="text-lg font-bold text-slate-800">✏️ 그래프 스케치 보드</h2>
+          <div class="flex gap-2">
+            <button onclick="clearCanvas()" class="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded text-xs border border-slate-300 transition">지우기</button>
+          </div>
+        </div>
+        
+        <div class="graph-container" id="graphWrap">
+          <div id="plotlyChart"></div>
+          <canvas id="drawCanvas"></canvas>
+        </div>
+
+        <!-- 액션 버튼들 -->
+        <div class="mt-4 flex flex-col sm:flex-row gap-3">
+          <button onclick="checkAnswer()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-xl shadow-md transition flex justify-center items-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            채점 및 실제 그래프 확인
+          </button>
+          <button onclick="submitToDrive()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl shadow-md transition flex justify-center items-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+            구글 드라이브로 제출
+          </button>
+        </div>
+        
+        <div id="resultBox" class="mt-4 p-4 rounded-lg hidden text-center font-bold text-lg border"></div>
+
+        <!-- AI 유사도 분석 박스 -->
+        <div id="similarityBox" class="mt-3 p-4 rounded-lg hidden border bg-slate-50 border-slate-200">
+          <div class="flex justify-between items-center mb-1">
+            <span class="text-sm font-bold text-slate-700">🤖 AI 그래프 유사도 분석</span>
+            <span id="similarityPercent" class="text-sm font-extrabold text-indigo-600">0%</span>
+          </div>
+          <div class="similarity-bar-bg mb-2">
+            <div id="similarityBarFill" class="similarity-bar-fill" style="width:0%; background:#6366f1;"></div>
+          </div>
+          <p id="similarityFeedbackText" class="text-xs text-slate-600 leading-relaxed"></p>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let currentTab = 'basic';
+  let isGraphRevealed = false;
+  let finalScore = 0;
+
+  // 학생이 만든 답안을 자동으로 이 URL로 제출하도록 기본값 설정
+  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxFIkMX5JRrdMYFdn_XTNH2S8TCEBjD7iaUUQjVj_GCuP_UQu0OWaRXHOdXGV1Q8g5I/exec';
+
+  // 유사도 계산에 사용할 현재 플롯의 좌표 범위 및 컴파일된 함수
+  let currentPlotRange = null;
+  let currentCompiledFn = null;
+  let similarityScore = 0;
+  let similarityFeedbackMsg = '';
+
+  // Custom Alert Modal Functions
+  function customAlert(title, message) {
+    document.getElementById('alertTitle').innerText = title;
+    document.getElementById('alertMessage').innerText = message;
+    document.getElementById('customAlert').classList.remove('hidden');
+  }
+  function closeAlert() {
+    document.getElementById('customAlert').classList.add('hidden');
+  }
+
+  // GAS Modal Functions
+  function openGasModal() {
+    document.getElementById('gasScriptUrl').value = localStorage.getItem('gasUrl') || DEFAULT_GAS_URL;
+    document.getElementById('gasModal').classList.remove('hidden');
+  }
+  function closeGasModal() {
+    document.getElementById('gasModal').classList.add('hidden');
+  }
+  function saveGasUrl() {
+    const url = document.getElementById('gasScriptUrl').value.trim();
+    if(url) {
+      localStorage.setItem('gasUrl', url);
+      customAlert('성공', '연동 URL이 저장되었습니다.');
+      closeGasModal();
+    } else {
+      customAlert('오류', 'URL을 입력해주세요.');
+    }
+  }
+  function copyGasCode() {
+    const code = document.getElementById('gasCodeTemplate');
+    code.select();
+    document.execCommand('copy');
+    customAlert('복사 완료', 'Apps Script 코드가 클립보드에 복사되었습니다.');
+  }
+
+  // 페이지 로드시 GAS URL이 저장되어 있지 않다면 기본 URL을 자동으로 채워둠
+  function ensureDefaultGasUrl() {
+    if (!localStorage.getItem('gasUrl')) {
+      localStorage.setItem('gasUrl', DEFAULT_GAS_URL);
+    }
+  }
+
+  // 수식(MathJax) 다시 렌더링 헬퍼
+  function retypesetMath(el) {
+    if (window.MathJax && window.MathJax.typesetPromise) {
+      const target = el ? [el] : undefined;
+      window.MathJax.typesetPromise(target).catch(() => {});
+    }
+  }
+
+  // 탭 전환 로직
+  function switchTab(tabId) {
+    currentTab = tabId;
+    isGraphRevealed = false;
+    document.getElementById('resultBox').classList.add('hidden');
+    document.getElementById('similarityBox').classList.add('hidden');
+    
+    // 탭 버튼 스타일 갱신
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+    document.getElementById(`btn-tab-${tabId}`).classList.add('active');
+
+    // 패널 가시성 갱신
+    if(tabId === 'basic') {
+      document.getElementById('content-basic').classList.remove('hidden');
+      document.getElementById('content-standard').classList.add('hidden');
+      retypesetMath(document.getElementById('content-basic'));
+    } else {
+      document.getElementById('content-basic').classList.add('hidden');
+      document.getElementById('content-standard').classList.remove('hidden');
+      
+      if(tabId === 'advanced') {
+        document.getElementById('standardTitle').innerText = '🔥 심화: 극점 분석 및 노하우';
+        document.getElementById('knowhowSection').classList.remove('hidden');
+      } else {
+        document.getElementById('standardTitle').innerText = '🚀 중급: 함수 분석 및 극점 설정';
+        document.getElementById('knowhowSection').classList.add('hidden');
+      }
+      
+      // 극점이 없으면 기본 1개 추가
+      if(document.getElementById('extremaList').children.length === 0) {
+        addExtrema();
+      }
+      updateIntervalPreview();
+      retypesetMath(document.getElementById('content-standard'));
+    }
+    
+    clearCanvas();
+    initPlotly();
+  }
+
+  function addExtrema() {
+    const container = document.getElementById('extremaList');
+    const div = document.createElement('div');
+    div.className = 'flex gap-2 items-center bg-slate-50 p-2 rounded border border-slate-200';
+    div.innerHTML = `
+      <input type="number" step="any" placeholder="x" class="ext-x w-16 border rounded p-1 text-sm text-center" oninput="updateIntervalPreview()">
+      <span class="text-slate-400">,</span>
+      <input type="number" step="any" placeholder="y" class="ext-y w-16 border rounded p-1 text-sm text-center">
+      <select class="ext-type border rounded p-1 text-sm bg-white" onchange="updateIntervalPreview()">
+        <option value="max">극대 ↗↘</option>
+        <option value="min">극소 ↘↗</option>
+      </select>
+      <button onclick="this.parentElement.remove(); updateIntervalPreview();" class="ml-auto text-xs text-red-500 hover:text-red-700 bg-red-50 px-2 py-1 rounded">삭제</button>
+    `;
+    container.appendChild(div);
+  }
+
+  function getExtremaData() {
+    const extrema = [];
+    document.querySelectorAll('#extremaList > div').forEach(row => {
+      const x = parseFloat(row.querySelector('.ext-x').value);
+      const y = parseFloat(row.querySelector('.ext-y').value);
+      const type = row.querySelector('.ext-type').value;
+      if (!isNaN(x) && !isNaN(y)) extrema.push({ x, y, type });
+    });
+    return extrema.sort((a, b) => a.x - b.x);
+  }
+
+  function updateIntervalPreview() {
+    const extrema = getExtremaData();
+    const preview = document.getElementById('intervalPreview');
+    if (extrema.length === 0) {
+      preview.innerHTML = '극점을 설정하면 증가·감소 구간이 표시됩니다.';
+      return;
+    }
+    
+    let html = '<ul class="list-disc pl-4 space-y-1">';
+    let prevX = '-\\infty';
+    extrema.forEach(e => {
+      const behavior = e.type === 'max' ? '증가 ↗' : '감소 ↘';
+      html += `<li>$( ${prevX}, ${e.x} )$ 구간: <b>${behavior}</b></li>`;
+      prevX = e.x;
+    });
+    const lastBehavior = extrema[extrema.length - 1].type === 'max' ? '감소 ↘' : '증가 ↗';
+    html += `<li>$( ${prevX}, \\infty )$ 구간: <b>${lastBehavior}</b></li>`;
+    html += '</ul>';
+    preview.innerHTML = html;
+    retypesetMath(preview);
+  }
+
+  function initPlotly() {
+    const layout = {
+      xaxis: { zeroline: true, showgrid: true, zerolinecolor: '#94a3b8', range: [-5, 5] },
+      yaxis: { zeroline: true, showgrid: true, zerolinecolor: '#94a3b8', range: [-10, 10] },
+      margin: { t: 20, b: 20, l: 30, r: 20 },
+      dragmode: false, // 캔버스 그리기를 위해 드래그 차단
+      hovermode: false
+    };
+    
+    // 초기에는 빈 축만 렌더링
+    Plotly.newPlot('plotlyChart', [], layout, {displayModeBar: false, responsive: true});
+  }
+
+  // 캔버스 그리기 로직
+  const canvas = document.getElementById('drawCanvas');
+  const ctx = canvas.getContext('2d');
+  let isDrawing = false;
+
+  // Plotly 레이아웃과 동일하게 맞춘 플롯 영역 여백(px)
+  const PLOT_MARGIN = { l: 30, r: 20, t: 20, b: 20 };
+
+  function resizeCanvas() {
+    const wrap = document.getElementById('graphWrap');
+    canvas.width = wrap.clientWidth;
+    canvas.height = wrap.clientHeight;
+  }
+  window.addEventListener('resize', resizeCanvas);
+
+  function getMousePos(e) {
+    const rect = canvas.getBoundingClientRect();
+    if(e.touches) {
+      return { x: e.touches[0].clientX - rect.left, y: e.touches[0].clientY - rect.top };
+    }
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  function startDraw(e) {
+    if(isGraphRevealed) return; // 채점 후에는 그리기 방지
+    e.preventDefault();
+    isDrawing = true;
+    const pos = getMousePos(e);
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+    ctx.strokeStyle = '#ef4444'; // 학생이 그리는 선 (빨간색)
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+  }
+
+  function draw(e) {
+    if (!isDrawing || isGraphRevealed) return;
+    e.preventDefault();
+    const pos = getMousePos(e);
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+  }
+
+  function stopDraw(e) {
+    e.preventDefault();
+    isDrawing = false;
+  }
+
+  canvas.addEventListener('mousedown', startDraw);
+  canvas.addEventListener('mousemove', draw);
+  window.addEventListener('mouseup', stopDraw);
+  
+  canvas.addEventListener('touchstart', startDraw, {passive: false});
+  canvas.addEventListener('touchmove', draw, {passive: false});
+  window.addEventListener('touchend', stopDraw);
+
+  function clearCanvas() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    isGraphRevealed = false;
+    document.getElementById('resultBox').classList.add('hidden');
+    document.getElementById('similarityBox').classList.add('hidden');
+    similarityScore = 0;
+    similarityFeedbackMsg = '';
+    initPlotly();
+  }
+
+  function checkAnswer() {
+    let funcStr, extremaData;
+    
+    if (currentTab === 'basic') {
+      funcStr = "x^3 - 3*x";
+      extremaData = [{x: -1, y: 2, type: 'max'}, {x: 1, y: -2, type: 'min'}];
+      showResultBox("참 잘했어요! 실제 회색 그래프와 직접 그린 선을 비교해보세요.", "bg-green-100 text-green-800 border-green-300");
+      finalScore = 100;
+    } else {
+      funcStr = document.getElementById('funcInput').value.trim();
+      extremaData = getExtremaData();
+      
+      if (!funcStr) {
+        customAlert('입력 오류', '함수 식을 입력해주세요.');
+        return;
+      }
+      if (extremaData.length === 0) {
+        customAlert('입력 오류', '최소 1개 이상의 극점을 추가하고 좌표를 입력해주세요.');
+        return;
+      }
+
+      try {
+        const compiled = math.compile(funcStr);
+        let correctCount = 0;
+        
+        extremaData.forEach(p => {
+          // 1. 함숫값 확인 (학생이 적은 y값과 실제 f(x) 비교)
+          const actualY = compiled.evaluate({x: p.x});
+          const yCorrect = Math.abs(actualY - p.y) < 0.2; // 약간의 오차 허용
+          
+          // 2. 미분계수 확인 (f'(x)가 0에 가까운지 수치미분으로 확인)
+          const h = 0.001;
+          const yPlus = compiled.evaluate({x: p.x + h});
+          const yMinus = compiled.evaluate({x: p.x - h});
+          const deriv = (yPlus - yMinus) / (2 * h);
+          const derivCorrect = Math.abs(deriv) < 0.2;
+          
+          // 3. 극대/극소 판별 확인
+          let typeCorrect = false;
+          if (derivCorrect) {
+            const h2 = 0.05;
+            const yLeft = compiled.evaluate({x: p.x - h2});
+            const yRight = compiled.evaluate({x: p.x + h2});
+            if (p.type === 'max' && yLeft < actualY && yRight < actualY) typeCorrect = true;
+            if (p.type === 'min' && yLeft > actualY && yRight > actualY) typeCorrect = true;
+          }
+
+          if(yCorrect && derivCorrect && typeCorrect) correctCount++;
+        });
+
+        finalScore = Math.round((correctCount / extremaData.length) * 100);
+        
+        if (finalScore === 100) {
+          showResultBox(`🎉 완벽합니다! 모든 극점과 증감을 정확히 찾았습니다. (100점)`, "bg-blue-100 text-blue-800 border-blue-300");
+        } else if (finalScore > 0) {
+          showResultBox(`🤔 부분 점수: 일부 극점 설정이 틀렸습니다. 다시 확인해보세요. (${finalScore}점)`, "bg-yellow-100 text-yellow-800 border-yellow-300");
+        } else {
+          showResultBox(`❌ 설정한 극점이 실제 함수의 극점과 다릅니다. (${finalScore}점)`, "bg-red-100 text-red-800 border-red-300");
+        }
+      } catch (err) {
+        customAlert('수식 오류', '함수 식을 올바르게 입력했는지 확인해주세요. (예: x^3 - 3*x)');
+        return;
+      }
+    }
+
+    // 실제 그래프 그리기 (회색 배경) + 유사도 분석
+    revealTrueGraph(funcStr, extremaData);
+  }
+
+  function showResultBox(msg, classes) {
+    const box = document.getElementById('resultBox');
+    box.className = `mt-4 p-4 rounded-lg font-bold text-lg border ${classes}`;
+    box.innerText = msg;
+    box.classList.remove('hidden');
+  }
+
+  function revealTrueGraph(funcStr, extremaData) {
+    try {
+      const compiled = math.compile(funcStr);
+      currentCompiledFn = compiled;
+      
+      // X 범위 동적 계산 (극점 기준)
+      let xMin = -5, xMax = 5;
+      if(extremaData.length > 0) {
+        const xs = extremaData.map(e => e.x);
+        xMin = Math.min(...xs) - 3;
+        xMax = Math.max(...xs) + 3;
+      }
+      
+      const xVals = [], yVals = [];
+      const step = (xMax - xMin) / 200;
+      let minVal = Infinity, maxVal = -Infinity;
+
+      for (let x = xMin; x <= xMax; x += step) {
+        xVals.push(x);
+        const y = compiled.evaluate({ x: x });
+        yVals.push(y);
+        if(y < minVal) minVal = y;
+        if(y > maxVal) maxVal = y;
+      }
+      
+      // Y 범위 패딩
+      const yRange = maxVal - minVal;
+      const yMinObj = minVal - (yRange * 0.2);
+      const yMaxObj = maxVal + (yRange * 0.2);
+
+      // 유사도 계산에 사용할 좌표 범위 저장 (Plotly와 동일한 range)
+      currentPlotRange = { xMin, xMax, yMin: yMinObj, yMax: yMaxObj };
+
+      const traceCurve = {
+        x: xVals, y: yVals,
+        mode: 'lines', name: '실제 f(x)',
+        line: { color: '#94a3b8', width: 4, dash: 'solid' }, // 회색 굵은 선
+        opacity: 0.6
+      };
+
+      const traceExtrema = {
+        x: extremaData.map(e => e.x),
+        y: extremaData.map(e => e.y),
+        mode: 'markers+text',
+        name: '설정한 극점',
+        text: extremaData.map(e => e.type === 'max' ? '극대' : '극소'),
+        textposition: 'top center',
+        marker: { color: '#0f172a', size: 10, symbol: 'cross' }
+      };
+
+      const layout = {
+        xaxis: { zeroline: true, showgrid: true, zerolinecolor: '#cbd5e1', range: [xMin, xMax] },
+        yaxis: { zeroline: true, showgrid: true, zerolinecolor: '#cbd5e1', range: [yMinObj, yMaxObj] },
+        margin: { t: PLOT_MARGIN.t, b: PLOT_MARGIN.b, l: PLOT_MARGIN.l, r: PLOT_MARGIN.r },
+        showlegend: false,
+        dragmode: false
+      };
+
+      Plotly.react('plotlyChart', [traceCurve, traceExtrema], layout);
+      isGraphRevealed = true;
+
+      // 학생이 캔버스에 그린 곡선과 실제 곡선 비교
+      computeSimilarity(compiled);
+      
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  /**
+   * 학생이 캔버스에 그린 선과 실제 함수 그래프를 비교하여 유사도(%)를 계산.
+   * 캔버스를 좌우로 여러 구간(column)으로 나눠, 각 구간에서 학생이 그린 픽셀의
+   * 평균 y좌표를 그래프 좌표로 변환한 뒤, 실제 함숫값과의 오차를 정규분포형
+   * 감쇠함수로 점수화한다(너무 엄격하지 않도록 완만한 관용 범위를 둠).
+   * 그린 범위가 좁으면(커버리지가 낮으면) 점수에 페널티를 준다.
+   */
+  function computeSimilarity(compiledFn) {
+    if (!currentPlotRange) return;
+
+    const w = canvas.width, h = canvas.height;
+    const plotW = w - PLOT_MARGIN.l - PLOT_MARGIN.r;
+    const plotH = h - PLOT_MARGIN.t - PLOT_MARGIN.b;
+    if (plotW <= 0 || plotH <= 0) return;
+
+    let imgData;
+    try {
+      imgData = ctx.getImageData(0, 0, w, h).data;
+    } catch (e) {
+      return; // 캔버스 접근 실패시 계산 생략
+    }
+
+    // 각 캔버스 x픽셀 열에서 학생이 그린(투명하지 않은) 픽셀들의 평균 y픽셀 계산
+    const colSumY = new Float64Array(w);
+    const colCount = new Int32Array(w);
+    for (let py = 0; py < h; py++) {
+      const rowOffset = py * w * 4;
+      for (let px = 0; px < w; px++) {
+        const alpha = imgData[rowOffset + px * 4 + 3];
+        if (alpha > 40) {
+          colSumY[px] += py;
+          colCount[px]++;
+        }
+      }
+    }
+
+    const N = 60; // 샘플링할 구간 수
+    const yRangeSpan = currentPlotRange.yMax - currentPlotRange.yMin || 1;
+    const sigma = 0.16; // 오차 허용 폭 (y축 범위 대비 비율, 값이 클수록 관대함)
+
+    let scoreSum = 0;
+    let drawnColumns = 0;
+
+    for (let i = 0; i < N; i++) {
+      const px = Math.round(PLOT_MARGIN.l + (i + 0.5) * (plotW / N));
+      // 해당 열 주변(±2px)에서 그려진 픽셀 탐색 (선이 살짝 비껴가도 인식되도록)
+      let sumY = 0, count = 0;
+      for (let dx = -2; dx <= 2; dx++) {
+        const cx = px + dx;
+        if (cx < 0 || cx >= w) continue;
+        sumY += colSumY[cx];
+        count += colCount[cx];
+      }
+      if (count === 0) continue;
+
+      const avgPy = sumY / count;
+      const gx = currentPlotRange.xMin + (px - PLOT_MARGIN.l) / plotW * (currentPlotRange.xMax - currentPlotRange.xMin);
+      const drawnGy = currentPlotRange.yMax - (avgPy - PLOT_MARGIN.t) / plotH * yRangeSpan;
+
+      let actualGy;
+      try {
+        actualGy = compiledFn.evaluate({ x: gx });
+      } catch (e) {
+        continue;
+      }
+      if (typeof actualGy !== 'number' || !isFinite(actualGy)) continue;
+
+      const normError = Math.abs(drawnGy - actualGy) / yRangeSpan;
+      const pointScore = 100 * Math.exp(-(normError * normError) / (2 * sigma * sigma));
+
+      scoreSum += pointScore;
+      drawnColumns++;
+    }
+
+    if (drawnColumns === 0) {
+      similarityScore = 0;
+      similarityFeedbackMsg = '그래프를 그리지 않아 유사도를 계산할 수 없습니다. 캔버스에 직접 곡선을 스케치해 보세요.';
+      renderSimilarityBox();
+      return;
+    }
+
+    const avgPointScore = scoreSum / drawnColumns;
+    const coverage = drawnColumns / N;
+    // 전체 구간의 절반 이상을 그려야 커버리지 페널티가 없도록 완만하게 설정
+    const coverageFactor = Math.min(1, coverage / 0.5);
+
+    similarityScore = Math.round(avgPointScore * coverageFactor);
+    similarityScore = Math.max(0, Math.min(100, similarityScore));
+
+    if (similarityScore >= 90) {
+      similarityFeedbackMsg = '🎯 그래프의 모양과 굴곡이 실제 함수와 매우 유사합니다. 훌륭하게 그렸어요!';
+    } else if (similarityScore >= 70) {
+      similarityFeedbackMsg = '👍 전체적인 흐름은 실제 그래프와 잘 맞습니다. 일부 구간에서 곡률 차이가 있으니 비교해보세요.';
+    } else if (similarityScore >= 50) {
+      similarityFeedbackMsg = '🙂 증가·감소의 큰 방향은 맞지만, 곡선의 세부적인 굴곡(볼록/오목)에는 차이가 있습니다.';
+    } else if (similarityScore >= 30) {
+      similarityFeedbackMsg = '🤔 그래프의 전체적인 형태 파악이 다소 부족합니다. 극점의 위치와 좌우 기울기를 다시 확인해보세요.';
+    } else {
+      similarityFeedbackMsg = '❗ 그린 그래프와 실제 그래프의 유사도가 낮습니다. 증감표를 다시 살펴보고 다시 시도해보세요.';
+    }
+
+    if (coverage < 0.5) {
+      similarityFeedbackMsg += ` (그래프를 캔버스 폭의 ${Math.round(coverage * 100)}%만 그려서 일부 구간이 채점에서 제외되었습니다.)`;
+    }
+
+    renderSimilarityBox();
+  }
+
+  function renderSimilarityBox() {
+    const box = document.getElementById('similarityBox');
+    const percentEl = document.getElementById('similarityPercent');
+    const barFill = document.getElementById('similarityBarFill');
+    const feedbackEl = document.getElementById('similarityFeedbackText');
+
+    percentEl.innerText = `${similarityScore}%`;
+    barFill.style.width = `${similarityScore}%`;
+
+    let color = '#ef4444'; // red
+    if (similarityScore >= 90) color = '#16a34a'; // green
+    else if (similarityScore >= 70) color = '#3b82f6'; // blue
+    else if (similarityScore >= 50) color = '#f59e0b'; // amber
+    else if (similarityScore >= 30) color = '#f97316'; // orange
+    barFill.style.background = color;
+    percentEl.style.color = color;
+
+    feedbackEl.innerText = similarityFeedbackMsg;
+    box.classList.remove('hidden');
+  }
+
+  async function submitToDrive() {
+    const sClass = document.getElementById('studentClassInput').value.trim();
+    const sName = document.getElementById('studentNameInput').value.trim();
+    
+    if (!sClass || !sName) {
+      customAlert('입력 확인', '학번(예: 20312)과 이름을 반드시 입력해야 제출할 수 있습니다.');
+      if(!sClass) document.getElementById('studentClassInput').focus();
+      else document.getElementById('studentNameInput').focus();
+      return;
+    }
+
+    if (!isGraphRevealed) {
+      customAlert('채점 필요', '제출하기 전에 먼저 [채점 및 실제 그래프 확인] 버튼을 눌러주세요.');
+      return;
+    }
+
+    ensureDefaultGasUrl();
+    const gasUrl = localStorage.getItem('gasUrl') || DEFAULT_GAS_URL;
+
+    const originalBtnText = event.currentTarget.innerHTML;
+    event.currentTarget.innerHTML = '<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> 제출 중...';
+    event.currentTarget.disabled = true;
+
+    // 캔버스 이미지 + Plotly 이미지를 합성해야 하지만, 
+    // 브라우저 보안 및 구현 한계상 학생이 그린 'drawCanvas' 이미지만 추출합니다.
+    // (선생님이 학생의 개형 스케치 형태를 확인하는 용도)
+    let imageData = "";
+    try {
+       // 빈 캔버스가 아닐 경우 배경을 흰색으로 채워 추출
+       const tempCanvas = document.createElement('canvas');
+       tempCanvas.width = canvas.width;
+       tempCanvas.height = canvas.height;
+       const tCtx = tempCanvas.getContext('2d');
+       tCtx.fillStyle = '#ffffff';
+       tCtx.fillRect(0,0, tempCanvas.width, tempCanvas.height);
+       tCtx.drawImage(canvas, 0, 0);
+       imageData = tempCanvas.toDataURL('image/png');
+    } catch(e) {}
+
+    const payload = {
+      studentClass: sClass,
+      studentName: sName,
+      tabLevel: currentTab === 'basic' ? '기초' : (currentTab === 'intermediate' ? '중급' : '심화'),
+      functionStr: currentTab === 'basic' ? 'x^3 - 3*x' : document.getElementById('funcInput').value,
+      score: finalScore,
+      knowhow: currentTab === 'advanced' ? document.getElementById('knowhowInput').value : '해당없음',
+      imageData: imageData,
+      similarity: similarityScore,
+      similarityFeedback: similarityFeedbackMsg
+    };
+
+    try {
+      const response = await fetch(gasUrl, {
+        method: 'POST',
+        // 'no-cors' 사용 시 응답을 읽을 수 없으므로, GAS에서 CORS를 허용하도록 하거나 text/plain으로 보냄.
+        // GAS 웹앱은 기본적으로 리다이렉션을 하므로 아래 처럼 처리.
+        body: JSON.stringify(payload)
+      });
+      
+      customAlert('제출 성공', '선생님의 구글 드라이브로 답안과 그래프 스케치가 성공적으로 제출되었습니다!');
+    } catch (err) {
+      // CORS 에러가 발생해도 데이터는 전송되었을 수 있으므로 안내
+      console.error(err);
+      customAlert('제출 안내', '제출 요청이 전송되었습니다. (인터넷 환경에 따라 약간의 지연이 있을 수 있습니다.)');
+    } finally {
+      const btn = document.querySelector('button[onclick="submitToDrive()"]');
+      btn.innerHTML = originalBtnText;
+      btn.disabled = false;
+    }
+  }
+
+  // 초기화 실행
+  window.onload = () => {
+    ensureDefaultGasUrl();
+    resizeCanvas();
+    switchTab('basic');
+  };
+</script>
+</body>
+</html>
